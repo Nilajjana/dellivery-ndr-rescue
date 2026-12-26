@@ -33,9 +33,12 @@ def start(awb: str, tms: TMSClient) -> tuple[str, list[str]]:
     if tms.get_shipment(awb).get("opted_out"):
         conv.state = "closed"
         return conv.id, []
-    if ndr["reason_code"] != "CUSTOMER_NOT_REACHABLE":
-        raise ValueError(f"not built yet: {ndr['reason_code']}")
-    return conv.id, [render(conv.language, "start", brand=ndr["brand"])]
+    reason = ndr["reason_code"]
+    supported_reasons = {"CUSTOMER_NOT_REACHABLE", "FUTURE_DELIVERY_REQUESTED"}
+    if reason not in supported_reasons:
+        raise ValueError(f"not built yet: {reason}")
+    template_key = "start_future" if reason == "FUTURE_DELIVERY_REQUESTED" else "start"
+    return conv.id, [render(conv.language, template_key, brand=ndr["brand"])]
 
 
 def reply(conv: Conversation, text: str) -> list[str]:

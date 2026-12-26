@@ -67,7 +67,7 @@ def understand(text: str) -> dict:
                 ],
                 "stream": False,
                 "reasoning_effort": "low",
-                "temperature": 0.05,
+                "temperature": 1,
                 "max_tokens": 1000,
                 "response_format": {"type": "json_object"},
             },
@@ -82,7 +82,7 @@ def understand(text: str) -> dict:
         data = json.loads(content[content.find("{"):content.rfind("}") + 1])
 
         day, slot = data.get("day_offset"), data.get("slot")
-        result["day_offset"] = day if day in (0, 1, 2, 3) else None
+        result["day_offset"] = day if day in (0, 1, 2, 3,) else None
         result["slot"] = slot if slot in ("morning", "afternoon", "evening") else None
         for key in ("stop", "yes", "no"):
             result[key] = data.get(key) is True
