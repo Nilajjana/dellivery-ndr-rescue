@@ -2,18 +2,26 @@ import os
 import threading
 import time
 from collections import deque
+from urllib.parse import quote
 
 import httpx
 
-BASE_URL = os.getenv("TMS_BASE_URL", "https://d2fx6o52qv8n2b.cloudfront.net").rstrip("/")
+BASE_URL = os.getenv("TMS_BASE_URL", "https://d2fx6o52qv8n2b.cloudfront.net").rstrip(
+    "/"
+)
+MAX_RETRY_AFTER = 60.0  # don't freeze a chat for longer than this
 
 
 class TMSError(Exception):
-    pass
+    """Any failed TMS call. status_code is None if there was no HTTP error status."""
+
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class RateLimiter:
-    """At most `limit` calls in any `window` seconds."""
+    """At most `limit` calls in any `window` seconds (per process)."""
 
     def __init__(self, limit: int = 28, window: float = 60.0):
         self.limit, self.window = limit, window
@@ -21,18 +29,26 @@ class RateLimiter:
         self.lock = threading.Lock()
 
     def wait(self) -> None:
-        with self.lock:
-            while True:
+        while True:
+            with self.lock:
                 now = time.monotonic()
                 while self.calls and now - self.calls[0] >= self.window:
                     self.calls.popleft()
                 if len(self.calls) < self.limit:
                     self.calls.append(now)
                     return
-                time.sleep(self.window - (now - self.calls[0]))
+                sleep_for = max(0.01, self.window - (now - self.calls[0]))
+            time.sleep(sleep_for)
 
 
-_limiters: dict[str, RateLimiter] = {}  # the TMS limits per key
+_limiters: dict[str, RateLimiter] = {}
+
+
+def _retry_after(resp: httpx.Response, default: float) -> float:
+    try:
+        return max(0.0, float(resp.headers.get("Retry-After", default)))
+    except ValueError:  # header can also be an HTTP date
+        return default
 
 
 class TMSClient:
@@ -45,66 +61,73 @@ class TMSClient:
             transport=transport,
         )
 
-    def _request(self, method: str, path: str, *, idem_key: str | None = None,
-                 attempts: int = 5, **kwargs) -> dict:
+    def close(self) -> None:
+        self.http.close()
+
+    def __enter__(self) -> "TMSClient":
+        return self
+
+    def __exit__(self, *args) -> None:
+        self.close()
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        idem_key: str | None = None,
+        attempts: int = 5,
+        **kwargs,
+    ) -> dict:
         headers = {"Idempotency-Key": idem_key} if idem_key else {}
-        last = "no attempt made"
+        # Retrying a write without a key could perform it twice.
+        if method != "GET" and not idem_key:
+            attempts = 1
+
+        last, status = "no attempt made", None
         for attempt in range(attempts):
             self.limiter.wait()
-            delay = 2 ** attempt
+            delay = 2**attempt
             try:
                 resp = self.http.request(method, path, headers=headers, **kwargs)
             except httpx.TransportError as exc:
-                last = repr(exc)
+                last, status = repr(exc), None
             else:
-                if resp.status_code == 429:
-                    delay = float(resp.headers.get("Retry-After", delay))
-                elif resp.status_code < 500:
-                    if resp.is_error:  # bad request: retrying will not help
-                        raise TMSError(f"{resp.status_code}: {resp.text}")
-                    return resp.json()
-                last = f"HTTP {resp.status_code}"
+                status = resp.status_code
+                if status == 429:
+                    delay = _retry_after(resp, delay)
+                elif status < 500:
+                    if not resp.is_success:
+                        raise TMSError(f"{status}: {resp.text[:300]}", status)
+                    try:
+                        return resp.json()
+                    except ValueError as exc:
+                        raise TMSError(
+                            f"{method} {path}: response is not JSON"
+                        ) from exc
+                last = f"HTTP {status}"
+                if delay > MAX_RETRY_AFTER:
+                    break
             if attempt < attempts - 1:
                 time.sleep(delay)
-        raise TMSError(f"{method} {path} failed: {last}")
-
-    # reads
-    def list_ndrs(self, status: str = "open"):
-        page = 1
-        while page:
-            body = self._request("GET", "/v1/ndr",
-                                 params={"status": status, "page": page, "per_page": 50})
-            yield from body["data"]
-            page = body.get("next_page")
+        raise TMSError(f"{method} {path} failed: {last}", status)
 
     def get_ndr(self, awb: str) -> dict:
-        data = self._request("GET", "/v1/ndr", params={"awb": awb})["data"]
+        body = self._request("GET", "/v1/ndr", params={"awb": awb})
+        data = body.get("data")
         if not data:
             raise TMSError(f"no NDR for {awb}")
         return data[0]
-    
+
     def get_shipment(self, awb: str) -> dict:
-        return self._request("GET", f"/v1/shipments/{awb}")
+        return self._request("GET", f"/v1/shipments/{quote(awb, safe='')}")
 
-    def check_pincode(self, pincode: str) -> dict:
-        return self._request("GET", f"/v1/pincodes/{pincode}")
-
-    # writes: idem_key must stay the same for every retry of one decision
-    def _write(self, awb: str, action: str, body: dict, idem_key: str) -> dict:
-        return self._request("POST", f"/v1/shipments/{awb}/{action}",
-                             json=body, idem_key=idem_key)
-
-    def reattempt(self, awb, date, slot, note, idem_key):
-        return self._write(awb, "reattempt", {"date": date, "slot": slot, "note": note}, idem_key)
-
-    def update_address(self, awb, address: dict, idem_key):
-        return self._write(awb, "address", address, idem_key)
-
-    def set_prepaid(self, awb, idem_key):
-        return self._write(awb, "payment-mode", {"mode": "prepaid"}, idem_key)
-
-    def mark_rto(self, awb, reason, idem_key):
-        return self._write(awb, "rto", {"reason": reason}, idem_key)
-
-    def opt_out(self, awb, idem_key):
-        return self._write(awb, "opt-out", {}, idem_key)
+    def reattempt(
+        self, awb: str, date: str, slot: str, note: str, idem_key: str
+    ) -> dict:
+        return self._request(
+            "POST",
+            f"/v1/shipments/{quote(awb, safe='')}/reattempt",
+            json={"date": date, "slot": slot, "note": note},
+            idem_key=idem_key,
+        )

@@ -1,14 +1,23 @@
-"""Turns one customer message into structured data.
-
-Keyword rules for now, so the flow works without an LLM key.
-Later, replace the body of understand() with an LLM call returning the same dict.
-"""
+import json
+import os
 import re
+from dotenv import load_dotenv
 
-HINGLISH = {"main", "haan", "nahi", "kal", "parso", "aaj", "subah", "dopahar", "shaam", "hai", "theek", "sahi", "mat"}
+import httpx
 
 
-def understand(text: str) -> dict:
+load_dotenv(override=True)
+
+HINGLISH = {"main", "haan", "nahi", "kal", "parso", "aaj", "subah", "dopahar",
+            "shaam", "hai", "theek", "sahi", "mat"}
+
+PROMPT = ('Reply in JSON only. Customer message about a delivery, in English, '
+          'Hindi, Hinglish or Tamil. Keys: stop(bool), '
+          'day_offset(0=today,1,2,3 or null), '
+          'slot(morning|afternoon|evening|null), yes(bool), no(bool).')
+
+
+def understand_rules(text: str) -> dict:
     t = " ".join(re.findall(r"[a-z]+", text.lower()))
     words = set(t.split())
 
@@ -36,3 +45,47 @@ def understand(text: str) -> dict:
         "yes": not no and bool(words & {"yes", "haan", "ok", "okay", "correct", "sahi"}),
         "language": "hinglish" if words & HINGLISH else "en",
     }
+
+
+def mask_pii(text: str) -> str:
+    return re.sub(r"\+?\d[\d\s-]{4,}\d", "[number]", text)
+
+
+def understand(text: str) -> dict:
+    result = understand_rules(text)
+    if result["stop"] or not os.getenv("NVIDIA_API_KEY"):
+        return result
+    try:
+        resp = httpx.post(
+            f"{os.environ['LLM_BASE_URL']}",
+            headers={"Authorization": f"Bearer {os.environ['NVIDIA_API_KEY']}"},
+            json={
+                "model": os.environ["LLM_MODEL"],
+                "messages": [
+                    {"role": "system", "content": PROMPT},
+                    {"role": "user", "content": mask_pii(text)},
+                ],
+                "stream": False,
+                "reasoning_effort": "low",
+                "temperature": 0.05,
+                "max_tokens": 1000,
+                "response_format": {"type": "json_object"},
+            },
+            timeout=60,
+        )
+        resp.raise_for_status()
+        choice = resp.json()["choices"][0]
+        content = choice["message"].get("content")
+        if not content:
+            print("Empty answer. finish_reason:", choice.get("finish_reason"))
+            return result
+        data = json.loads(content[content.find("{"):content.rfind("}") + 1])
+
+        day, slot = data.get("day_offset"), data.get("slot")
+        result["day_offset"] = day if day in (0, 1, 2, 3) else None
+        result["slot"] = slot if slot in ("morning", "afternoon", "evening") else None
+        for key in ("stop", "yes", "no"):
+            result[key] = data.get(key) is True
+    except Exception as exc:
+        print("LLM call failed:", type(exc).__name__)
+    return result
