@@ -11,6 +11,9 @@ load_dotenv(override=True)
 HINGLISH = {"main", "haan", "nahi", "kal", "parso", "aaj", "subah", "dopahar",
             "shaam", "hai", "theek", "sahi", "mat"}
 
+_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+_TAMIL = re.compile(r"[\u0B80-\u0BFF]")
+
 PROMPT = ('Reply in JSON only. Customer message about a delivery, in English, '
           'Hindi, Hinglish or Tamil. Keys: stop(bool), '
           'day_offset(0=today,1,2,3 or null), '
@@ -43,7 +46,11 @@ def understand_rules(text: str) -> dict:
         "slot": slot,
         "no": no,
         "yes": not no and bool(words & {"yes", "haan", "ok", "okay", "correct", "sahi"}),
-        "language": "hinglish" if words & HINGLISH else "en",
+        "language": (
+            "hinglish"
+            if words & HINGLISH
+            else ("hi" if _DEVANAGARI.search(text) else ("ta" if _TAMIL.search(text) else "en"))
+        ),
     }
 
 
@@ -84,7 +91,7 @@ def understand(text: str) -> dict:
         day, slot = data.get("day_offset"), data.get("slot")
         result["day_offset"] = day if day in (0, 1, 2, 3,) else None
         result["slot"] = slot if slot in ("morning", "afternoon", "evening") else None
-        for key in ("stop", "yes", "no"):
+        for key in ("stop","yes", "no"):
             result[key] = data.get(key) is True
     except Exception as exc:
         print("LLM call failed:", type(exc).__name__)

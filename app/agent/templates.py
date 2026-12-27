@@ -1,28 +1,4 @@
-TEMPLATES = {
-    "en": {
-        "start": "Hi, this is Dellivery for your {brand} order. We could not reach you for delivery. When should we try again? (today to 3 days ahead; morning, afternoon or evening)",
-        "ask": "Which day and time suit you? For example: tomorrow evening.",
-        "sunday": "We do not deliver on Sundays. Which other day suits you?",
-        "confirm": "Re-attempt on {date}, {slot}. Is that correct?",
-        "done": "Done. Your re-attempt is booked for {date}, {slot}.",
-        "failed": "I could not save that just now. Our team will follow up with you.",
-        "stopped": "You will not receive any more messages from us.",
-        "start_future": (
-        "Hi, this is Dellivery for your {brand} order. We received your request "
-        "for a later delivery. Which day and time suit you? "
-        "(today to 3 days ahead; morning, afternoon or evening)"),
-    },
-    "hinglish": {
-        "ask": "Kis din aur kis time delivery chahiye? Jaise: kal shaam.",
-        "sunday": "Sunday ko delivery nahi hoti. Koi aur din bataiye?",
-        "confirm": "Delivery dobara {date} ko, {slot} mein. Sahi hai?",
-        "done": "Ho gaya. Delivery {date} ko, {slot} mein book ho gayi hai.",
-        "failed": "Abhi save nahi ho paya. Hamari team aapse contact karegi.",
-        "stopped": "Ab aapko hamari taraf se koi message nahi aayega.",
-        "start_future": ("Baad mein delivery dene ka darkhwast mila hai "
-                         "apko baad mein kab delivery lena hai??(ajj se lwkw agle 3 din tak ; sbha, dopeher ya sham  )"
-                ),
-    },TEMPLATES: dict[str, dict[str, str]] = {
+TEMPLATES: dict[str, dict[str, str]] = {
     "en": {
         "start": (
             "Hi! We tried delivering your {brand} order today and couldn't reach you. "
@@ -41,7 +17,7 @@ TEMPLATES = {
         "booked": "Done! Your {brand} delivery is scheduled for {date} ({slot}).",
         "stopped": "Got it, we won't message you again about this {brand} order.",
         "handoff": "I'm connecting you with a {brand} support specialist to help further.",
-        # Future NDR reason flows
+        
         "refused_confirm": (
             "We noticed you didn't want the {brand} order today. "
             "Should we return it to the seller (RTO), or would you like to reschedule?"
@@ -92,7 +68,7 @@ TEMPLATES = {
         "pincode_invalid": "Yeh pincode valid ya serviceable nahi lag raha. Kripya 6-digit pincode dein.",
     },
 }
-}
+
 
 SLOTS_HINGLISH = {"morning": "subah", "afternoon": "dopahar", "evening": "shaam"}
 
