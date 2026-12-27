@@ -53,7 +53,7 @@ CONFIRM_OUTCOME = text("""
 
 INSERT_TMS_WRITEBACK = text("""
     INSERT INTO tms_writebacks (outcome_id, idempotency_key, payload, status, tries)
-    VALUES (:outcome_id, :idem_key, :payload::jsonb, 'pending', 0)
+    VALUES (:outcome_id, :idem_key, CAST(:payload AS jsonb), 'pending', 0)
     RETURNING id;
 """)
 
@@ -66,7 +66,7 @@ SELECT_AWB_BY_CONVERSATION = text("""
 
 INSERT_TIMELINE_EVENT = text("""
     INSERT INTO timeline_events (awb, event_type, actor, detail)
-    VALUES (:awb, :event_type, :actor, :detail::jsonb);
+    VALUES (:awb, :event_type, :actor, CAST(:details AS jsonb));
 """)
 
 # customers
@@ -98,7 +98,7 @@ INSERT_SHIPMENT = text("""
     INSERT INTO shipments (awb, brand_id, customer_id, payment_mode, cod_amount,
                            address_line1, city, pincode, landmark, items)
     VALUES (:awb, :brand_id, :customer_id, :payment_mode, :cod_amount,
-            :address_line1, :city, :pincode, :landmark, :items::jsonb)
+            :address_line1, :city, :pincode, :landmark, CAST(:items AS jsonb))
     ON CONFLICT (awb) DO NOTHING;
 """)
 
