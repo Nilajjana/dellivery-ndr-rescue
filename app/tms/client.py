@@ -131,3 +131,27 @@ class TMSClient:
             json={"date": date, "slot": slot, "note": note},
             idem_key=idem_key,
         )
+    def opt_out(self, awb: str, idem_key: str) -> dict:
+        return self._request(
+            "POST",
+            f"/v1/shipments/{quote(awb, safe='')}/opt-out",
+            idem_key=idem_key,
+        )
+    def update_address(
+        self, awb: str, line1: str, landmark: str | None, pincode: str, idem_key: str) -> dict:
+        return self._request(
+            "POST",
+            f"/v1/shipments/{quote(awb, safe='')}/address",
+            json={"line1": line1, "landmark": landmark, "pincode": pincode},
+            idem_key=idem_key,
+        )
+
+    def switch_to_prepaid(
+        self, awb: str, idem_key: str
+    ) -> dict:
+        return self._request(
+            "POST",
+            f"/v1/shipments/{quote(awb, safe='')}/payment-mode",
+            json={"payment_mode": "PREPAID"},
+            idem_key=idem_key,
+        )
